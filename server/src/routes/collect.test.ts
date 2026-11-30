@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildServer } from '../index.js';
 import { createDefaultConfig, type ServerConfig } from '../config.js';
@@ -56,8 +57,50 @@ describe('collect route', () => {
     expect(response.body).toBe('');
     expect(elapsed).toBeLessThan(50);
 
-    const sessions = await app.inject({ method: 'GET', url: '/api/sessions' });
+    const sessions = await app.inject({
+      method: 'GET',
+      url: '/api/sessions',
+      headers: adminHeaders()
+    });
     expect(sessions.json().sessions[0].ipHash).toBe('203.0.113.42');
+  });
+
+  it('schuetzt Projekt-Tokens vor unautorisiertem API-Zugriff', async () => {
+    const app = buildServer({ config: testConfig(), logger: false });
+    apps.push(app);
+
+    const response = await app.inject({ method: 'GET', url: '/api/projects' });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.headers['www-authenticate']).toContain('Basic realm="WatchDog Admin"');
+  });
+
+  it('blockiert die Admin-API, wenn kein Admin-Passwort konfiguriert ist', async () => {
+    const app = buildServer({ config: testConfig({ admin: { username: 'admin', passwordHash: '' } }), logger: false });
+    apps.push(app);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/projects',
+      headers: adminHeaders()
+    });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ error: 'admin_auth_not_configured' });
+  });
+
+  it('erlaubt autorisierten Zugriff auf die Admin-API', async () => {
+    const app = buildServer({ config: testConfig(), logger: false });
+    apps.push(app);
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/projects',
+      headers: adminHeaders()
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().projects[0].token).toBe('test-token');
   });
 });
 
@@ -69,6 +112,10 @@ function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
       type: 'sqlite',
       path: ':memory:'
     },
+    admin: overrides.admin ?? {
+      username: 'admin',
+      passwordHash: hashPassword('secret')
+    },
     projects: [
       {
         id: 'project-1',
@@ -77,6 +124,16 @@ function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
       }
     ]
   };
+}
+
+function adminHeaders() {
+  return {
+    authorization: `Basic ${Buffer.from('admin:secret').toString('base64')}`
+  };
+}
+
+function hashPassword(password: string): string {
+  return createHash('sha256').update(password).digest('hex');
 }
 
 function payload(projectId: string) {
