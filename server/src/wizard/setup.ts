@@ -99,6 +99,7 @@ export async function runSetupWizard(configPath: string): Promise<ServerConfig> 
   }
 
   const projectToken = generateLiveToken();
+  const apiToken = generateLiveToken();
   const config: ServerConfig = {
     maxStorageBytes: parseStorageSize(answers.maxStorage),
     database: {
@@ -108,7 +109,8 @@ export async function runSetupWizard(configPath: string): Promise<ServerConfig> 
     defaultSendInterval: answers.defaultSendInterval,
     admin: {
       username: answers.adminUsername,
-      passwordHash: hashPassword(answers.adminPassword)
+      passwordHash: hashPassword(answers.adminPassword),
+      apiToken
     },
     projects: [
       {
@@ -130,6 +132,7 @@ export async function runSetupWizard(configPath: string): Promise<ServerConfig> 
   console.log('');
   console.log('Setup abgeschlossen.');
   console.log(`Projekt-Token: ${projectToken}`);
+  console.log(`Admin-API-Token: ${apiToken}`);
   console.log('Client-Integration:');
   console.log(`WatchDog.init({ projectId: '${projectToken}', server: 'http://localhost:4040' })`);
 

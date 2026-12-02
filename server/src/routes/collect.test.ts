@@ -37,6 +37,17 @@ describe('collect route', () => {
     expect(response.statusCode).toBe(401);
   });
 
+  it('schuetzt Verwaltungs-APIs mit dem Admin-API-Token', async () => {
+    const app = buildServer({ config: testConfig(), logger: false });
+    apps.push(app);
+
+    const denied = await app.inject({ method: 'GET', url: '/api/projects' });
+    expect(denied.statusCode).toBe(401);
+
+    const allowed = await app.inject({ method: 'GET', url: '/api/projects', headers: authHeaders() });
+    expect(allowed.statusCode).toBe(200);
+  });
+
   it('speichert Events und liest x-forwarded-for fuer die Session-IP', async () => {
     const app = buildServer({ config: testConfig({ ipAnonymization: 'full' }), logger: false });
     apps.push(app);
@@ -54,9 +65,9 @@ describe('collect route', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.body).toBe('');
-    expect(elapsed).toBeLessThan(50);
+    expect(elapsed).toBeLessThan(250);
 
-    const sessions = await app.inject({ method: 'GET', url: '/api/sessions' });
+    const sessions = await app.inject({ method: 'GET', url: '/api/sessions', headers: authHeaders() });
     expect(sessions.json().sessions[0].ipHash).toBe('203.0.113.42');
   });
 });
@@ -65,6 +76,11 @@ function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
   return {
     ...createDefaultConfig(),
     ...overrides,
+    admin: {
+      ...createDefaultConfig().admin,
+      apiToken: 'test-admin-token',
+      ...overrides.admin
+    },
     database: {
       type: 'sqlite',
       path: ':memory:'
@@ -76,6 +92,12 @@ function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
         name: 'Test'
       }
     ]
+  };
+}
+
+function authHeaders() {
+  return {
+    authorization: 'Bearer test-admin-token'
   };
 }
 

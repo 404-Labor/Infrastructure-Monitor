@@ -50,8 +50,11 @@ Standardwerte:
 - Port: `4040`
 - SQLite-Datei: `data/watchdog.sqlite`
 - Default-Projekt-Token: `dev-project-token`
+- Admin-API-Token: `WATCHDOG_ADMIN_API_TOKEN` (ohne Token bleiben `/api/*` geschlossen)
 
 ## API
+
+Alle `/api/*`-Endpunkte erwarten `Authorization: Bearer <WATCHDOG_ADMIN_API_TOKEN>`.
 
 - `POST /collect` - Event-Ingestion vom SDK.
 - `GET /api/status` - Healthcheck.

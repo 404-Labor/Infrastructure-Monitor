@@ -1,9 +1,28 @@
+import { timingSafeEqual } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
+import type { ServerConfig } from '../config.js';
 import type { WatchDogEventRecord, WatchDogProject, WatchDogSession } from '../types.js';
 
-export function registerApiRoutes(app: FastifyInstance, database: Database.Database): void {
+export function registerApiRoutes(app: FastifyInstance, database: Database.Database, config: ServerConfig): void {
+  app.addHook('preHandler', async (request, reply) => {
+    if (!request.url.startsWith('/api/')) {
+      return;
+    }
+
+    const token = config.admin.apiToken;
+    if (!token) {
+      return reply.status(503).send({ error: 'api_disabled' });
+    }
+
+    const authorization = request.headers.authorization;
+    const bearer = authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : '';
+    if (!safeEqual(bearer, token)) {
+      return reply.status(401).send({ error: 'unauthorized' });
+    }
+  });
+
   app.get('/api/status', async () => ({
     status: 'online',
     service: 'watchdog-server'
@@ -163,4 +182,10 @@ function clampNumber(value: number, min: number, max: number): number {
   }
 
   return Math.min(Math.max(value, min), max);
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  return left.length === right.length && timingSafeEqual(left, right);
 }

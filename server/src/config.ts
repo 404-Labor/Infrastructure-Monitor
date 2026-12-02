@@ -21,6 +21,7 @@ export interface ServerConfig {
   admin: {
     username: string;
     passwordHash: string;
+    apiToken?: string;
   };
   projects: ServerProjectConfig[];
   https: {
@@ -78,7 +79,8 @@ export function createDefaultConfig(): ServerConfig {
     defaultSendInterval: Number(process.env.WATCHDOG_DEFAULT_SEND_INTERVAL ?? 30_000),
     admin: {
       username: process.env.WATCHDOG_ADMIN_USER ?? 'admin',
-      passwordHash: process.env.WATCHDOG_ADMIN_PASSWORD_HASH ?? ''
+      passwordHash: process.env.WATCHDOG_ADMIN_PASSWORD_HASH ?? '',
+      apiToken: process.env.WATCHDOG_ADMIN_API_TOKEN
     },
     projects: [
       {
