@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildServer } from '../index.js';
 import { createDefaultConfig, type ServerConfig } from '../config.js';
@@ -56,8 +57,30 @@ describe('collect route', () => {
     expect(response.body).toBe('');
     expect(elapsed).toBeLessThan(50);
 
-    const sessions = await app.inject({ method: 'GET', url: '/api/sessions' });
+    const sessions = await app.inject({
+      method: 'GET',
+      url: '/api/sessions',
+      headers: authHeaders()
+    });
     expect(sessions.json().sessions[0].ipHash).toBe('203.0.113.42');
+  });
+
+  it('schuetzt Admin-API-Routen mit Basic Auth', async () => {
+    const app = buildServer({ config: testConfig(), logger: false });
+    apps.push(app);
+
+    const unauthorized = await app.inject({ method: 'GET', url: '/api/projects' });
+    expect(unauthorized.statusCode).toBe(401);
+    expect(unauthorized.headers['www-authenticate']).toBe('Basic realm="WatchDog API"');
+
+    const authorized = await app.inject({
+      method: 'GET',
+      url: '/api/projects',
+      headers: authHeaders()
+    });
+
+    expect(authorized.statusCode).toBe(200);
+    expect(authorized.json().projects[0].token).toBe('test-token');
   });
 });
 
@@ -69,6 +92,10 @@ function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
       type: 'sqlite',
       path: ':memory:'
     },
+    admin: {
+      username: 'admin',
+      passwordHash: createHash('sha256').update('secret').digest('hex')
+    },
     projects: [
       {
         id: 'project-1',
@@ -76,6 +103,12 @@ function testConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
         name: 'Test'
       }
     ]
+  };
+}
+
+function authHeaders(): Record<string, string> {
+  return {
+    authorization: `Basic ${Buffer.from('admin:secret').toString('base64')}`
   };
 }
 
