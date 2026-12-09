@@ -1,9 +1,25 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { nanoid } from 'nanoid';
+import type { ServerConfig } from '../config.js';
 import type { WatchDogEventRecord, WatchDogProject, WatchDogSession } from '../types.js';
 
-export function registerApiRoutes(app: FastifyInstance, database: Database.Database): void {
+export function registerApiRoutes(app: FastifyInstance, database: Database.Database, config: ServerConfig): void {
+  app.addHook('onRequest', async (request, reply) => {
+    if (!isProtectedApiRoute(request.url) || request.method === 'OPTIONS') {
+      return;
+    }
+
+    if (!config.admin.passwordHash) {
+      return reply.status(503).send({ error: 'admin_auth_not_configured' });
+    }
+
+    if (!isValidAdminAuthorization(request.headers.authorization, config)) {
+      return reply.header('WWW-Authenticate', 'Basic realm="WatchDog API"').status(401).send({ error: 'unauthorized' });
+    }
+  });
+
   app.get('/api/status', async () => ({
     status: 'online',
     service: 'watchdog-server'
@@ -163,4 +179,52 @@ function clampNumber(value: number, min: number, max: number): number {
   }
 
   return Math.min(Math.max(value, min), max);
+}
+
+function isProtectedApiRoute(url: string): boolean {
+  const path = url.split('?')[0] ?? url;
+  return path.startsWith('/api/') && path !== '/api/status';
+}
+
+function isValidAdminAuthorization(authorization: string | undefined, config: ServerConfig): boolean {
+  if (!authorization?.startsWith('Basic ')) {
+    return false;
+  }
+
+  const credentials = decodeBasicCredentials(authorization.slice('Basic '.length));
+  if (!credentials) {
+    return false;
+  }
+
+  return (
+    safeEqual(credentials.username, config.admin.username) &&
+    safeEqual(hashPassword(credentials.password), config.admin.passwordHash)
+  );
+}
+
+function decodeBasicCredentials(encoded: string): { username: string; password: string } | undefined {
+  try {
+    const decoded = Buffer.from(encoded, 'base64').toString('utf8');
+    const separator = decoded.indexOf(':');
+    if (separator < 0) {
+      return undefined;
+    }
+
+    return {
+      username: decoded.slice(0, separator),
+      password: decoded.slice(separator + 1)
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function hashPassword(password: string): string {
+  return createHash('sha256').update(password).digest('hex');
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
 }
