@@ -55,13 +55,16 @@ Standardwerte:
 
 - `POST /collect` - Event-Ingestion vom SDK.
 - `GET /api/status` - Healthcheck.
-- `GET /api/overview` - aggregierte Basiskennzahlen.
-- `GET /api/sessions` - Session-Liste.
-- `GET /api/sessions/:id` - Session-Details mit Timeline.
-- `GET /api/errors` - gruppierte Fehlerliste.
-- `GET /api/vitals` - zuletzt erfasste Performance-Events.
-- `GET /api/projects` - Projekte auflisten.
-- `POST /api/projects` - Projekt anlegen.
+- `GET /api/overview` - aggregierte Basiskennzahlen (Admin Basic Auth).
+- `GET /api/sessions` - Session-Liste (Admin Basic Auth).
+- `GET /api/sessions/:id` - Session-Details mit Timeline (Admin Basic Auth).
+- `GET /api/errors` - gruppierte Fehlerliste (Admin Basic Auth).
+- `GET /api/vitals` - zuletzt erfasste Performance-Events (Admin Basic Auth).
+- `GET /api/projects` - Projekte auflisten (Admin Basic Auth).
+- `POST /api/projects` - Projekt anlegen (Admin Basic Auth).
+
+Die Admin-Zugangsdaten kommen aus `WATCHDOG_ADMIN_USER` und dem SHA-256-Hash des Passworts in
+`WATCHDOG_ADMIN_PASSWORD_HASH` oder aus dem Setup-Assistenten.
 
 ## Datenschutz
 

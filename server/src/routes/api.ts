@@ -1,15 +1,21 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { nanoid } from 'nanoid';
+import type { ServerConfig } from '../config.js';
 import type { WatchDogEventRecord, WatchDogProject, WatchDogSession } from '../types.js';
 
-export function registerApiRoutes(app: FastifyInstance, database: Database.Database): void {
+export function registerApiRoutes(app: FastifyInstance, database: Database.Database, config: ServerConfig): void {
+  const requireAdmin = async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    await authenticateAdmin(request, reply, config);
+  };
+
   app.get('/api/status', async () => ({
     status: 'online',
     service: 'watchdog-server'
   }));
 
-  app.get('/api/projects', async () => {
+  app.get('/api/projects', { preHandler: requireAdmin }, async () => {
     const projects = database
       .prepare(
         'SELECT id, token, name, created_at as createdAt, settings_json as settingsJson FROM projects ORDER BY created_at DESC'
@@ -19,7 +25,7 @@ export function registerApiRoutes(app: FastifyInstance, database: Database.Datab
     return { projects };
   });
 
-  app.post('/api/projects', async (request, reply) => {
+  app.post('/api/projects', { preHandler: requireAdmin }, async (request, reply) => {
     const body = request.body as { name?: string; settings?: Record<string, unknown> } | undefined;
     const name = body?.name?.trim();
     if (!name) {
@@ -44,7 +50,7 @@ export function registerApiRoutes(app: FastifyInstance, database: Database.Datab
     return reply.status(201).send({ project });
   });
 
-  app.get('/api/overview', async () => {
+  app.get('/api/overview', { preHandler: requireAdmin }, async () => {
     const sessions = database.prepare('SELECT COUNT(*) as count FROM sessions').get() as { count: number };
     const events = database.prepare('SELECT COUNT(*) as count FROM events').get() as { count: number };
     const errors = database.prepare("SELECT COUNT(*) as count FROM events WHERE type = 'error'").get() as {
@@ -64,7 +70,7 @@ export function registerApiRoutes(app: FastifyInstance, database: Database.Datab
     };
   });
 
-  app.get('/api/sessions', async (request) => {
+  app.get('/api/sessions', { preHandler: requireAdmin }, async (request) => {
     const query = request.query as { limit?: string; offset?: string };
     const limit = clampNumber(Number(query.limit ?? 50), 1, 200);
     const offset = Math.max(Number(query.offset ?? 0), 0);
@@ -84,7 +90,7 @@ export function registerApiRoutes(app: FastifyInstance, database: Database.Datab
     return { sessions, limit, offset };
   });
 
-  app.get('/api/sessions/:id', async (request, reply) => {
+  app.get('/api/sessions/:id', { preHandler: requireAdmin }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const session = database
       .prepare(
@@ -121,7 +127,7 @@ export function registerApiRoutes(app: FastifyInstance, database: Database.Datab
     };
   });
 
-  app.get('/api/errors', async () => {
+  app.get('/api/errors', { preHandler: requireAdmin }, async () => {
     const errors = database
       .prepare(
         `SELECT message, stack_trace as stackTrace, COUNT(*) as count, MAX(timestamp) as lastSeenAt
@@ -136,7 +142,7 @@ export function registerApiRoutes(app: FastifyInstance, database: Database.Datab
     return { errors };
   });
 
-  app.get('/api/vitals', async () => {
+  app.get('/api/vitals', { preHandler: requireAdmin }, async () => {
     const vitals = database
       .prepare(
         `SELECT category, metadata_json as metadataJson, timestamp
@@ -155,6 +161,60 @@ export function registerApiRoutes(app: FastifyInstance, database: Database.Datab
       }))
     };
   });
+}
+
+async function authenticateAdmin(request: FastifyRequest, reply: FastifyReply, config: ServerConfig): Promise<void> {
+  if (!config.admin.passwordHash) {
+    await reply.status(503).send({ error: 'admin_not_configured' });
+    return;
+  }
+
+  const credentials = parseBasicAuth(request.headers.authorization);
+  if (!credentials || credentials.username !== config.admin.username) {
+    await unauthorized(reply);
+    return;
+  }
+
+  const givenHash = createHash('sha256').update(credentials.password).digest('hex');
+  if (!safeEqual(givenHash, config.admin.passwordHash)) {
+    await unauthorized(reply);
+  }
+}
+
+function parseBasicAuth(header: string | undefined): { username: string; password: string } | undefined {
+  if (!header?.startsWith('Basic ')) {
+    return undefined;
+  }
+
+  let decoded: string;
+  try {
+    decoded = Buffer.from(header.slice('Basic '.length), 'base64').toString('utf8');
+  } catch {
+    return undefined;
+  }
+
+  const separator = decoded.indexOf(':');
+  if (separator === -1) {
+    return undefined;
+  }
+
+  return {
+    username: decoded.slice(0, separator),
+    password: decoded.slice(separator + 1)
+  };
+}
+
+async function unauthorized(reply: FastifyReply): Promise<void> {
+  await reply
+    .header('WWW-Authenticate', 'Basic realm="WatchDog API", charset="UTF-8"')
+    .status(401)
+    .send({ error: 'unauthorized' });
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  return left.length === right.length && timingSafeEqual(left, right);
 }
 
 function clampNumber(value: number, min: number, max: number): number {
