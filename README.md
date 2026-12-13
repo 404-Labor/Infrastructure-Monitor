@@ -63,6 +63,8 @@ Standardwerte:
 - `GET /api/projects` - Projekte auflisten.
 - `POST /api/projects` - Projekt anlegen.
 
+Alle `/api/*`-Routen ausser `/api/status` benoetigen HTTP Basic Auth mit dem konfigurierten Admin-Benutzer und Passwort. Ohne eingerichtetes Admin-Passwort sind diese Routen gesperrt.
+
 ## Datenschutz
 
 WatchDog setzt keine Cookies. Die technische Client-ID wird lokal aus Browser-/Hardware-Merkmalen gehasht und standardmaessig alle 30 Tage rotiert. IP-Adressen werden serverseitig gehasht gespeichert.
